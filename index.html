@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>สต๊อกเหล็กโรงหล่อ SRRC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Supabase JS v2 & SheetJS (สำหรับ Export Excel .xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">SR</div>
+        <div>
+          <h1 class="brand-title">สต๊อกเหล็กโรงหล่อ SRRC</h1>
+          <p class="brand-sub">ระบบควบคุมรับ–เบิกเหล็กเส้น (รองรับเชื่อมงาน Precast)</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="modeBadge" class="mode-badge mode-local" type="button" title="คลิกเพื่อตั้งค่าการเชื่อมต่อ Supabase">
+          <span class="dot"></span>
+          <span id="modeBadgeText">Local Mode</span>
+        </button>
+        <button id="btnRefresh" class="btn-icon" type="button" title="รีเฟรชข้อมูล">↻</button>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="เมนูหลัก">
+      <button class="nav-tab active" data-view="dashboard" type="button">📊 ยอดคงเหลือ</button>
+      <button class="nav-tab" data-view="entry" type="button">➕ บันทึกรับ/เบิก</button>
+      <button class="nav-tab" data-view="history" type="button">📂 ประวัติ</button>
+      <button class="nav-tab" data-view="settings" type="button">⚙️ ตั้งค่า</button>
+    </nav>
+  </header>
+
+  <main class="app-main">
+    <!-- ========== 1. DASHBOARD ========== -->
+    <section id="view-dashboard" class="view active">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">รายการเหล็กทั้งหมด</div>
+          <div id="kpiCount" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ยอดคงเหลือรวม (เส้น)</div>
+          <div id="kpiTotalBars" class="kpi-value kpi-primary">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ใกล้หมด / ติดลบ</div>
+          <div id="kpiLowCount" class="kpi-value kpi-warn">0</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <h2 class="section-title">ยอดสต๊อกเหล็กคงเหลือปัจจุบัน</h2>
+        <div class="toolbar-actions">
+          <button id="btnQuickEntry" class="btn btn-success" type="button">➕ บันทึก รับ/เบิก ใหม่</button>
+          <button id="btnExportExcel" class="btn btn-purple" type="button">📥 Export Excel (.xlsx)</button>
+        </div>
+      </div>
+
+      <div class="card table-wrap">
+        <table class="stock-table">
+          <thead>
+            <tr>
+              <th>รหัส</th>
+              <th>ขนาด</th>
+              <th class="num">ความยาว (ซม.)</th>
+              <th class="num hide-sm">รับเข้า</th>
+              <th class="num hide-sm">เบิกออก</th>
+              <th class="num">คงเหลือจริง (เส้น)</th>
+            </tr>
+          </thead>
+          <tbody id="stockTableBody">
+            <tr><td colspan="6" class="empty-cell">กำลังโหลดข้อมูล...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ========== 2. ENTRY (รับ/เบิก) ========== -->
+    <section id="view-entry" class="view">
+      <div class="toolbar">
+        <h2 id="entryTitle" class="section-title">📝 บันทึก รับ/เบิก ใหม่</h2>
+        <button id="btnCancelEntry" class="btn btn-ghost" type="button">ยกเลิก</button>
+      </div>
+
+      <form id="entryForm" class="card form-card">
+        <div class="form-meta-grid">
+          <label class="field">
+            <span>วันที่บันทึก</span>
+            <input id="entryDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>เลขที่ใบเบิก / รหัสงาน Precast <small>(ไม่บังคับ)</small></span>
+            <input id="entryRefNo" type="text" placeholder="เช่น PC-2026-015 หรือ ใบเบิก #12" />
+          </label>
+          <label class="field field-full">
+            <span>หมายเหตุ <small>(ไม่บังคับ)</small></span>
+            <input id="entryNote" type="text" placeholder="ระบุรายละเอียดเพิ่มเติม เช่น โครงการ/ผู้เบิก" />
+          </label>
+        </div>
+
+        <div class="entry-hint">
+          กรอกเฉพาะช่อง <strong>รับเข้า (+)</strong> หรือ <strong>เบิกออก (-)</strong> ในแต่ละแถว (กด Enter เพื่อเลื่อนช่องถัดไป)
+        </div>
+
+        <div class="table-wrap">
+          <table class="entry-table">
+            <thead>
+              <tr>
+                <th>รายการเหล็ก</th>
+                <th class="num col-in">รับเข้า (+)</th>
+                <th class="num col-out">เบิกออก (-)</th>
+              </tr>
+            </thead>
+            <tbody id="entryTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="form-footer">
+          <button id="btnSaveEntry" class="btn btn-success btn-lg" type="submit">💾 บันทึกรายการ</button>
+          <button id="btnResetEntry" class="btn btn-ghost" type="button">ล้างช่องกรอก</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ========== 3. HISTORY ========== -->
+    <section id="view-history" class="view">
+      <div class="toolbar">
+        <h2 class="section-title">📂 ประวัติการบันทึก รับ/เบิก</h2>
+        <div class="toolbar-actions">
+          <input id="historySearch" class="search-input" type="search" placeholder="ค้นหาเลขที่ / ใบเบิก Precast / หมายเหตุ..." />
+          <button id="btnSortHistory" class="btn btn-ghost" type="button">วันที่: ใหม่ → เก่า ↕</button>
+        </div>
+      </div>
+
+      <div id="historyList" class="history-list">
+        <div class="card empty-cell">กำลังโหลดประวัติ...</div>
+      </div>
+    </section>
+
+    <!-- ========== 4. SETTINGS ========== -->
+    <section id="view-settings" class="view">
+      <div class="settings-grid">
+        <!-- 4.1 ตั้งค่าสต๊อกเริ่มต้น -->
+        <div class="card settings-card">
+          <div class="card-head">
+            <h2 class="section-title">⚙️ สต๊อกเริ่มต้น และ จุดแจ้งเตือน</h2>
+            <p class="card-desc">กำหนดยอดยกมา (เส้น) และจำนวนขั้นต่ำให้แจ้งเตือนสีส้มเมื่อของใกล้หมด</p>
+          </div>
+          <div class="table-wrap">
+            <table class="entry-table">
+              <thead>
+                <tr>
+                  <th>รายการเหล็ก</th>
+                  <th class="num">สต๊อกยกมา</th>
+                  <th class="num">แจ้งเตือนต่ำกว่า</th>
+                </tr>
+              </thead>
+              <tbody id="configTableBody"></tbody>
+            </table>
+          </div>
+          <div class="form-footer">
+            <button id="btnSaveConfig" class="btn btn-success" type="button">💾 บันทึกสต๊อกเริ่มต้น</button>
+          </div>
+
+          <hr class="divider" />
+          <h3 class="sub-title">เพิ่มรายการเหล็กใหม่</h3>
+          <form id="addItemForm" class="add-item-grid">
+            <input id="newSize" type="text" placeholder="ขนาด เช่น Ø 28" required />
+            <input id="newLength" type="number" min="100" step="100" placeholder="ความยาว (ซม.) เช่น 1200" required />
+            <input id="newCode" type="text" placeholder="รหัส เช่น DB28-1200 (เว้นว่างได้)" />
+            <button class="btn btn-primary" type="submit">➕ เพิ่มรายการ</button>
+          </form>
+        </div>
+
+        <!-- 4.2 เชื่อมต่อ Supabase + Backup/Restore -->
+        <div class="card settings-card">
+          <div class="card-head">
+            <h2 class="section-title">☁️ เชื่อมต่อ Supabase (ซิงค์ข้ามเครื่อง)</h2>
+            <p class="card-desc">
+              สร้างโปรเจกต์ใหม่ที่ Supabase → รันไฟล์ <code>supabase/schema.sql</code> ใน SQL Editor → นำ Project URL และ Anon Key มาวางที่นี่
+            </p>
+          </div>
+
+          <form id="supabaseForm" class="stack-form">
+            <label class="field">
+              <span>Supabase Project URL</span>
+              <input id="sbUrl" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+            </label>
+            <label class="field">
+              <span>Supabase Anon Public Key</span>
+              <input id="sbKey" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+            </label>
+            <div class="toolbar-actions">
+              <button id="btnTestSb" class="btn btn-ghost" type="button">🔌 ทดสอบการเชื่อมต่อ</button>
+              <button id="btnSaveSb" class="btn btn-primary" type="submit">บันทึก &amp; เชื่อมต่อ Cloud</button>
+              <button id="btnDisconnectSb" class="btn btn-danger-ghost" type="button">สลับกลับ Local Mode</button>
+            </div>
+            <div id="sbStatusMsg" class="status-msg"></div>
+          </form>
+
+          <hr class="divider" />
+          <div class="card-head">
+            <h3 class="sub-title">💾 สำรอง / ย้ายข้อมูล (JSON Backup)</h3>
+            <p class="card-desc">ใช้สำรองข้อมูล หรือย้ายข้อมูลที่ลองคีย์ใน Local Mode ขึ้น Supabase Cloud ในคลิกเดียว</p>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btnBackupJson" class="btn btn-ghost" type="button">⬇️ ดาวน์โหลดไฟล์ Backup (.json)</button>
+            <label class="btn btn-ghost file-btn">
+              ⬆️ นำเข้าไฟล์ Backup (.json)
+              <input id="inputRestoreJson" type="file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Optional config file (ถ้าต้องการฝังคีย์ Supabase สำหรับ deploy บน Cloudflare Pages) -->
+  <script src="js/db.js"></script>
+  <script src="js/excel.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
